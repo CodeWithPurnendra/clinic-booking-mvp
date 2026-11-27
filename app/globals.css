@@ -10,13 +10,14 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-brand-primary: #0F766E;
+  --color-brand-dark: #115e59;
+  --color-brand-tint: #f0fdfa;
+  --color-surface-bg: #f8fafc;
+  --color-status-confirmed: #dcfce7;
+  --color-status-waiting: #fef3c7;
+  --color-status-confirmed-text: #166534;
+  --color-status-waiting-text: #92400E;
 }
 
 body {
