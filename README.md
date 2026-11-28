@@ -47,24 +47,30 @@ This project aims to make that process easier through a centralized digital book
 ## 📁 Project Structure
 
 ```text
+
 clinic-booking-mvp/
 │
 ├── app/
+│   ├── dashboard/
+│   │   └── page.tsx
+│   │
 │   ├── globals.css
+│   ├── icon.svg
 │   ├── layout.tsx
-│   ├── page.tsx
-│   └── icon.svg
-│
-├── types/
+│   └── page.tsx
 │
 ├── public/
+├── types/
 │
 ├── .gitignore
-├── package.json
-├── package-lock.json
+├── AGENTS.md
+├── eslint.config.mjs
+├── next-env.d.ts
 ├── next.config.ts
-├── tsconfig.json
-└── README.md
+├── package-lock.json
+├── package.json
+├── README.md
+└── tsconfig.json
 ```
 
 ## ⚙️ Getting Started
