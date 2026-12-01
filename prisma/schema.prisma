@@ -1,0 +1,33 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Doctor {
+  id               Int           @id @default(autoincrement())
+  name             String
+  specialty        String
+  experience_years Int
+  fee_kwd          Float
+  avatar_initials  String
+  appointments     Appointment[]
+}
+
+model Appointment {
+  id            Int      @id @default(autoincrement())
+  patient_name  String
+  patient_phone String
+  doctor_id     Int
+  doctor        Doctor   @relation(fields: [doctor_id], references: [id])
+  date          String
+  slot          String
+  fee_kwd       Float
+  status        String   @default("Scheduled")
+  createdAt     DateTime @default(now())
+
+  @@unique([doctor_id, date, slot])
+}

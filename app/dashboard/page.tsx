@@ -1,60 +1,99 @@
 "use client"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
-import { ArrowLeft, Calendar, CheckCircle2, Clock, Users } from "lucide-react"
+import { ArrowLeft, Calendar, CheckCircle2, Clock, Trash2, Users } from "lucide-react"
 
 interface Appointment {
     id: number;
     patient_name: string;
     patient_phone: string;
-    doctor_name: string; slot: string;
+    doctor_name: string;
+    date?: string;
+    slot: string;
     fee_kwd: number;
     status: "Scheduled" | "Checked In" | "Completed";
 }
 
-const INITIAL_APPOINTMENTS: Appointment[] = [
-    {
-        id: 1,
-        patient_name: "Sara Al-Mansoor",
-        patient_phone: "+965 9912 3456",
-        doctor_name: "Dr. Layla Al-Sabah",
-        slot: "09:30 AM",
-        fee_kwd: 15.0,
-        status: "Completed",
-    },
-    {
-        id: 2,
-        patient_name: "Yousef Al-Enezi",
-        patient_phone: "+965 6645 7890",
-        doctor_name: "Dr. Tariq Al-Mutairi",
-        slot: "10:00 AM",
-        fee_kwd: 10.0,
-        status: "Checked In",
-    },
-    {
-        id: 3,
-        patient_name: "Noura Al-Qahtani",
-        patient_phone: "+965 5523 8811",
-        doctor_name: "Dr. Fatima Al-Kandari",
-        slot: "11:15 AM",
-        fee_kwd: 17.0,
-        status: "Scheduled",
-    },
-];
-
 export default function ReceptionDashboard() {
-    const [appointments, setAppointments] = useState<Appointment[]>(INITIAL_APPOINTMENTS);
+    const [appointments, setAppointments] = useState<Appointment[]>([]);
     const [selectDoctor, setSelectDoctor] = useState<string>("All");
+    const [isLoading, setIsLoading] = useState<boolean>(true);
+    const [errorMsg, setErrorMsg] = useState<string>("");
 
-    const filteredAppointments = selectDoctor === "All" ? appointments : appointments.filter((apt) => {
-        apt.doctor_name === selectDoctor;
-    });
-    const totalRevenue = appointments.reduce((sum, apt) => sum + apt.fee_kwd, 0);
+    useEffect(() => {
+        async function loadAppointments() {
+            try {
+                const res = await fetch("/api/appointments", { cache: "no-store" });
+                const data = await res.json();
+                if (!res.ok) {
+                    setErrorMsg(data.error || "Failed to load appointments.");
+                    return;
+                }
+                setAppointments(data);
+            } catch {
+                setErrorMsg("Network error while loading appointments.");
+            } finally {
+                setIsLoading(false);
+            }
+        }
+
+        loadAppointments();
+    }, []);
+
+    const filteredAppointments =
+        selectDoctor === "All"
+            ? appointments
+            : appointments.filter((apt) => apt.doctor_name === selectDoctor);
+
+    const totalRevenue = appointments.reduce((sum, apt) => sum + Number(apt.fee_kwd || 0), 0);
     const checkedInCount = appointments.filter((apt) => apt.status !== "Scheduled").length;
 
-    const handleStatusChange = (id: number, newStatus: Appointment["status"]) => {
-        setAppointments((prev) => prev.map((apt) => (apt.id === id ? { ...apt, status: newStatus } : apt)));
-    }
+    const handleStatusChange = async (id: number, newStatus: Appointment["status"]) => {
+        setErrorMsg("");
+
+        // Optimistically update UI, then sync with backend
+        const previous = appointments;
+        setAppointments((prev) =>
+            prev.map((apt) => (apt.id === id ? { ...apt, status: newStatus } : apt))
+        );
+
+        try {
+            const res = await fetch(`/api/appointments/${id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ status: newStatus }),
+            });
+
+            if (!res.ok) {
+                const data = await res.json();
+                setAppointments(previous);
+                setErrorMsg(data.error || "Failed to update status.");
+            }
+        } catch {
+            setAppointments(previous);
+            setErrorMsg("Network error while updating status.");
+        }
+    };
+
+    const handleDelete = async (id: number) => {
+        if (!window.confirm("Delete this appointment? This cannot be undone.")) return;
+        setErrorMsg("");
+
+        const previous = appointments;
+        setAppointments((prev) => prev.filter((apt) => apt.id !== id));
+
+        try {
+            const res = await fetch(`/api/appointments/${id}`, { method: "DELETE" });
+            if (!res.ok) {
+                const data = await res.json();
+                setAppointments(previous);
+                setErrorMsg(data.error || "Failed to delete appointment.");
+            }
+        } catch {
+            setAppointments(previous);
+            setErrorMsg("Network error while deleting appointment.");
+        }
+    };
 
     return (
         <main className="min-h-screen bg-surface-bg py-8 px-4">
@@ -62,7 +101,10 @@ export default function ReceptionDashboard() {
                 <div className="flex flex-wrap items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200">
                     <div>
                         <h1 className="text-xl font-bold text-slate-900">Al-Noor Clinic, Reception</h1>
-                        <p className="text-xs text-slate-500 flex items-center gap-1.5 mt-1"><Calendar className="w-3.5 h-3.5 text-brand-primary" />Saturday, 28 Nov 2026</p>
+                        <p className="text-xs text-slate-500 flex items-center gap-1.5 mt-1">
+                            <Calendar className="w-3.5 h-3.5 text-brand-primary" />
+                            Tuesday, 1 Dec 2026
+                        </p>
                     </div>
 
                     <Link
@@ -104,6 +146,7 @@ export default function ReceptionDashboard() {
                         </p>
                     </div>
                 </div>
+
                 {/* Appointment Queue */}
                 <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -125,62 +168,80 @@ export default function ReceptionDashboard() {
                         </div>
                     </div>
 
-                    <div className="divide-y divide-slate-100">
-                        {filteredAppointments.map((apt) => (
-                            <div
-                                key={apt.id}
-                                className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
-                            >
-                                <div className="space-y-1">
-                                    <div className="flex items-center gap-2.5">
-                                        <span className="px-2.5 py-0.5 rounded-md bg-brand-tint text-brand-primary font-semibold text-xs">
-                                            {apt.slot}
-                                        </span>
-                                        <p className="font-semibold text-slate-900 text-sm">{apt.patient_name}</p>
-                                        <span className="text-xs text-slate-500">{apt.patient_phone}</span>
+                    {errorMsg && (
+                        <p className="text-xs font-medium text-red-600">{errorMsg}</p>
+                    )}
+
+                    {isLoading ? (
+                        <p className="text-xs text-slate-500 py-6 text-center">Loading appointments...</p>
+                    ) : filteredAppointments.length === 0 ? (
+                        <p className="text-xs text-slate-500 py-6 text-center">No appointments found.</p>
+                    ) : (
+                        <div className="divide-y divide-slate-100">
+                            {filteredAppointments.map((apt) => (
+                                <div
+                                    key={apt.id}
+                                    className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                                >
+                                    <div className="space-y-1">
+                                        <div className="flex items-center gap-2.5">
+                                            <span className="px-2.5 py-0.5 rounded-md bg-brand-tint text-brand-primary font-semibold text-xs">
+                                                {apt.slot}
+                                            </span>
+                                            <p className="font-semibold text-slate-900 text-sm">{apt.patient_name}</p>
+                                            <span className="text-xs text-slate-500">{apt.patient_phone}</span>
+                                        </div>
+                                        <p className="text-xs text-slate-500">
+                                            {apt.doctor_name} · <strong className="text-slate-700">{Number(apt.fee_kwd).toFixed(3)} KWD</strong>
+                                        </p>
                                     </div>
-                                    <p className="text-xs text-slate-500">
-                                        {apt.doctor_name} · <strong className="text-slate-700">{apt.fee_kwd.toFixed(3)} KWD</strong>
-                                    </p>
-                                </div>
 
-                                <div className="flex items-center gap-2.5">
-                                    <span
-                                        className={`px-2.5 py-1 rounded-full text-xs font-medium ${apt.status === "Completed"
-                                                ? "bg-emerald-50 text-emerald-700"
-                                                : apt.status === "Checked In"
-                                                    ? "bg-amber-50 text-amber-700"
-                                                    : "bg-slate-100 text-slate-600"
-                                            }`}
-                                    >
-                                        {apt.status}
-                                    </span>
+                                    <div className="flex items-center gap-2.5">
+                                        <span
+                                            className={`px-2.5 py-1 rounded-full text-xs font-medium ${apt.status === "Completed"
+                                                    ? "bg-emerald-50 text-emerald-700"
+                                                    : apt.status === "Checked In"
+                                                        ? "bg-amber-50 text-amber-700"
+                                                        : "bg-slate-100 text-slate-600"
+                                                }`}
+                                        >
+                                            {apt.status}
+                                        </span>
 
-                                    {apt.status === "Scheduled" && (
+                                        {apt.status === "Scheduled" && (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleStatusChange(apt.id, "Checked In")}
+                                                className="px-3 py-1.5 rounded-lg bg-brand-primary text-white text-xs font-medium hover:bg-brand-dark"
+                                            >
+                                                Check In
+                                            </button>
+                                        )}
+                                        {apt.status === "Checked In" && (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleStatusChange(apt.id, "Completed")}
+                                                className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700"
+                                            >
+                                                Complete
+                                            </button>
+                                        )}
+
                                         <button
                                             type="button"
-                                            onClick={() => handleStatusChange(apt.id, "Checked In")}
-                                            className="px-3 py-1.5 rounded-lg bg-brand-primary text-white text-xs font-medium hover:bg-brand-dark"
+                                            onClick={() => handleDelete(apt.id)}
+                                            aria-label="Delete appointment"
+                                            className="p-1.5 rounded-lg border border-slate-200 text-slate-400 hover:text-red-600 hover:border-red-200"
                                         >
-                                            Check In
+                                            <Trash2 className="w-3.5 h-3.5" />
                                         </button>
-                                    )}
-                                    {apt.status === "Checked In" && (
-                                        <button
-                                            type="button"
-                                            onClick={() => handleStatusChange(apt.id, "Completed")}
-                                            className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700"
-                                        >
-                                            Complete
-                                        </button>
-                                    )}
+                                    </div>
                                 </div>
-                            </div>
-                        ))}
-                    </div>
+                            ))}
+                        </div>
+                    )}
                 </div>
             </div>
-        </main >
+        </main>
     )
-};
-
+}
