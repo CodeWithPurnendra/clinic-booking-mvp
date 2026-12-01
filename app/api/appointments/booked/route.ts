@@ -8,10 +8,14 @@ export async function GET(req: Request) {
 
   if (!doctorId || !date) return NextResponse.json([]);
 
-  const rows = await prisma.appointment.findMany({
-    where: { doctor_id: doctorId, date },
-    select: { slot: true },
-  });
+  try {
+    const rows = await prisma.appointment.findMany({
+      where: { doctor_id: doctorId, date },
+      select: { slot: true },
+    });
 
-  return NextResponse.json(rows.map((r) => r.slot));
+    return NextResponse.json(rows.map((r) => r.slot));
+  } catch {
+    return NextResponse.json({ error: "Could not load booked slots." }, { status: 500 });
+  }
 }

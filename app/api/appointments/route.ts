@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { requireReception } from "@/lib/require-reception";
+import { TIME_SLOTS, kuwaitNow, slotToMinutes } from "@/lib/clinic-time";
 
 export async function GET() {
+    const denied = await requireReception();
+    if (denied) return denied;
+
     const rows = await prisma.appointment.findMany({
         include: { doctor: true },
         orderBy: [{ date: "asc" }, { id: "asc" }],
@@ -27,6 +32,30 @@ export async function POST(req: Request) {
 
     if (!patient_name || !patient_phone || !doctor_id || !date || !slot) {
         return NextResponse.json({ error: "Missing required fields." }, { status: 400 });
+    }
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) {
+        return NextResponse.json({ error: "Invalid date." }, { status: 400 });
+    }
+
+    if (!TIME_SLOTS.includes(String(slot))) {
+        return NextResponse.json({ error: "Invalid time slot." }, { status: 400 });
+    }
+
+    const now = kuwaitNow();
+
+    if (String(date) < now.date) {
+        return NextResponse.json(
+            { error: "You can't book a date in the past." },
+            { status: 400 }
+        );
+    }
+
+    if (String(date) === now.date && slotToMinutes(String(slot)) <= now.minutes) {
+        return NextResponse.json(
+            { error: "That time has already passed. Please pick a later slot." },
+            { status: 400 }
+        );
     }
 
     const doctor = await prisma.doctor.findUnique({ where: { id: Number(doctor_id) } });

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { requireReception } from "@/lib/require-reception";
 
 const STATUSES = ["Scheduled", "Checked In", "Completed"];
 
@@ -7,6 +8,9 @@ export async function PATCH(
     req: Request,
     { params }: { params: Promise<{ id: string }> }
 ) {
+    const denied = await requireReception();
+    if (denied) return denied;
+
     const { id } = await params;
     const { status } = await req.json();
 
@@ -29,6 +33,9 @@ export async function DELETE(
     _req: Request,
     { params }: { params: Promise<{ id: string }> }
 ) {
+    const denied = await requireReception();
+    if (denied) return denied;
+
     const { id } = await params;
 
     try {

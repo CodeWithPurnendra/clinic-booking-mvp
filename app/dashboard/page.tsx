@@ -1,7 +1,9 @@
 "use client"
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { ArrowLeft, Calendar, CheckCircle2, Clock, Trash2, Users } from "lucide-react"
+import { useRouter } from "next/navigation"
+import { ArrowLeft, Calendar, CheckCircle2, Clock, LogOut, Trash2, Users } from "lucide-react"
+import { kuwaitNow, slotToMinutes } from "@/lib/clinic-time"
 
 interface Appointment {
     id: number;
@@ -15,15 +17,29 @@ interface Appointment {
 }
 
 export default function ReceptionDashboard() {
+    const router = useRouter();
     const [appointments, setAppointments] = useState<Appointment[]>([]);
     const [selectDoctor, setSelectDoctor] = useState<string>("All");
+    const [today, setToday] = useState<string>("");
+    const [selectedDate, setSelectedDate] = useState<string>("");
     const [isLoading, setIsLoading] = useState<boolean>(true);
     const [errorMsg, setErrorMsg] = useState<string>("");
+
+    // Read today's date once in the browser (Kuwait time)
+    useEffect(() => {
+        const t = kuwaitNow().date;
+        setToday(t);
+        setSelectedDate(t);
+    }, []);
 
     useEffect(() => {
         async function loadAppointments() {
             try {
                 const res = await fetch("/api/appointments", { cache: "no-store" });
+                if (res.status === 401) {
+                    router.replace("/login");
+                    return;
+                }
                 const data = await res.json();
                 if (!res.ok) {
                     setErrorMsg(data.error || "Failed to load appointments.");
@@ -38,15 +54,38 @@ export default function ReceptionDashboard() {
         }
 
         loadAppointments();
-    }, []);
+    }, [router]);
+
+    const isToday = selectedDate !== "" && selectedDate === today;
+
+    const dayAppointments = appointments
+        .filter((apt) => apt.date === selectedDate)
+        .sort((a, b) => slotToMinutes(a.slot) - slotToMinutes(b.slot));
 
     const filteredAppointments =
         selectDoctor === "All"
-            ? appointments
-            : appointments.filter((apt) => apt.doctor_name === selectDoctor);
+            ? dayAppointments
+            : dayAppointments.filter((apt) => apt.doctor_name === selectDoctor);
 
-    const totalRevenue = appointments.reduce((sum, apt) => sum + Number(apt.fee_kwd || 0), 0);
-    const checkedInCount = appointments.filter((apt) => apt.status !== "Scheduled").length;
+    const totalRevenue = dayAppointments.reduce((sum, apt) => sum + Number(apt.fee_kwd || 0), 0);
+    const checkedInCount = dayAppointments.filter((apt) => apt.status !== "Scheduled").length;
+
+    const prettyDate = selectedDate
+        ? new Date(`${selectedDate}T00:00:00`).toLocaleDateString("en-GB", {
+              weekday: "long",
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+          })
+        : "";
+
+    const handleLogout = async () => {
+        try {
+            await fetch("/api/auth/logout", { method: "POST" });
+        } finally {
+            router.replace("/login");
+        }
+    };
 
     const handleStatusChange = async (id: number, newStatus: Appointment["status"]) => {
         setErrorMsg("");
@@ -63,6 +102,11 @@ export default function ReceptionDashboard() {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ status: newStatus }),
             });
+
+            if (res.status === 401) {
+                router.replace("/login");
+                return;
+            }
 
             if (!res.ok) {
                 const data = await res.json();
@@ -84,6 +128,12 @@ export default function ReceptionDashboard() {
 
         try {
             const res = await fetch(`/api/appointments/${id}`, { method: "DELETE" });
+
+            if (res.status === 401) {
+                router.replace("/login");
+                return;
+            }
+
             if (!res.ok) {
                 const data = await res.json();
                 setAppointments(previous);
@@ -103,17 +153,27 @@ export default function ReceptionDashboard() {
                         <h1 className="text-xl font-bold text-slate-900">Al-Noor Clinic, Reception</h1>
                         <p className="text-xs text-slate-500 flex items-center gap-1.5 mt-1">
                             <Calendar className="w-3.5 h-3.5 text-brand-primary" />
-                            Tuesday, 1 Dec 2026
+                            {prettyDate || "Loading date..."}
                         </p>
                     </div>
 
-                    <Link
-                        href="/"
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-700 hover:bg-brand-tint hover:text-brand-primary"
-                    >
-                        <ArrowLeft className="w-3.5 h-3.5" />
-                        Patient Booking
-                    </Link>
+                    <div className="flex items-center gap-2">
+                        <Link
+                            href="/"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-700 hover:bg-brand-tint hover:text-brand-primary"
+                        >
+                            <ArrowLeft className="w-3.5 h-3.5" />
+                            Patient Booking
+                        </Link>
+                        <button
+                            type="button"
+                            onClick={handleLogout}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-700 hover:text-red-600 hover:border-red-200"
+                        >
+                            <LogOut className="w-3.5 h-3.5" />
+                            Logout
+                        </button>
+                    </div>
                 </div>
 
                 {/* KPI Summary Cards */}
@@ -123,7 +183,7 @@ export default function ReceptionDashboard() {
                             <span>Total Bookings</span>
                             <Users className="w-4 h-4 text-brand-primary" />
                         </div>
-                        <p className="text-2xl font-bold text-slate-900 mt-2">{appointments.length}</p>
+                        <p className="text-2xl font-bold text-slate-900 mt-2">{dayAppointments.length}</p>
                     </div>
 
                     <div className="bg-white p-5 rounded-2xl border border-slate-200">
@@ -132,13 +192,13 @@ export default function ReceptionDashboard() {
                             <CheckCircle2 className="w-4 h-4 text-brand-primary" />
                         </div>
                         <p className="text-2xl font-bold text-slate-900 mt-2">
-                            {checkedInCount} / {appointments.length}
+                            {checkedInCount} / {dayAppointments.length}
                         </p>
                     </div>
 
                     <div className="bg-white p-5 rounded-2xl border border-slate-200">
                         <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-                            <span>Daily Revenue</span>
+                            <span>{isToday ? "Daily Revenue" : "Revenue for this day"}</span>
                             <Clock className="w-4 h-4 text-brand-primary" />
                         </div>
                         <p className="text-2xl font-bold text-brand-primary mt-2">
@@ -150,32 +210,53 @@ export default function ReceptionDashboard() {
                 {/* Appointment Queue */}
                 <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                        <h2 className="text-sm font-bold text-slate-900">Today&apos;s Appointment Queue</h2>
-                        <div className="flex flex-wrap gap-2">
-                            {["All", "Dr. Layla Al-Sabah", "Dr. Tariq Al-Mutairi", "Dr. Fatima Al-Kandari"].map((doc) => (
+                        <h2 className="text-sm font-bold text-slate-900">
+                            {isToday ? "Today's Appointment Queue" : "Appointment Queue"}
+                        </h2>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                            <input
+                                type="date"
+                                value={selectedDate}
+                                onChange={(e) => setSelectedDate(e.target.value)}
+                                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-700"
+                            />
+                            {!isToday && today !== "" && (
                                 <button
-                                    key={doc}
                                     type="button"
-                                    onClick={() => setSelectDoctor(doc)}
-                                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border ${selectDoctor === doc
-                                            ? "bg-brand-primary text-white border-brand-primary"
-                                            : "bg-white text-slate-600 border-slate-200"
-                                        }`}
+                                    onClick={() => setSelectedDate(today)}
+                                    className="px-3 py-1.5 rounded-lg text-xs font-medium border border-brand-primary text-brand-primary hover:bg-brand-tint"
                                 >
-                                    {doc}
+                                    Today
                                 </button>
-                            ))}
+                            )}
                         </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                        {["All", "Dr. Layla Al-Sabah", "Dr. Tariq Al-Mutairi", "Dr. Fatima Al-Kandari"].map((doc) => (
+                            <button
+                                key={doc}
+                                type="button"
+                                onClick={() => setSelectDoctor(doc)}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-medium border ${selectDoctor === doc
+                                        ? "bg-brand-primary text-white border-brand-primary"
+                                        : "bg-white text-slate-600 border-slate-200"
+                                    }`}
+                            >
+                                {doc}
+                            </button>
+                        ))}
                     </div>
 
                     {errorMsg && (
                         <p className="text-xs font-medium text-red-600">{errorMsg}</p>
                     )}
 
-                    {isLoading ? (
+                    {isLoading || !selectedDate ? (
                         <p className="text-xs text-slate-500 py-6 text-center">Loading appointments...</p>
                     ) : filteredAppointments.length === 0 ? (
-                        <p className="text-xs text-slate-500 py-6 text-center">No appointments found.</p>
+                        <p className="text-xs text-slate-500 py-6 text-center">No appointments for this date.</p>
                     ) : (
                         <div className="divide-y divide-slate-100">
                             {filteredAppointments.map((apt) => (
