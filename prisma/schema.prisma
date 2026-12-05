@@ -31,3 +31,13 @@ model Appointment {
 
   @@unique([doctor_id, date, slot])
 }
+
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         String   @default("RECEPTION") // "ADMIN" or "RECEPTION"
+  is_active    Boolean  @default(true)
+  createdAt    DateTime @default(now())
+}

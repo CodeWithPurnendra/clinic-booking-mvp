@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { ArrowLeft, Calendar, CheckCircle2, Clock, LogOut, Trash2, Users } from "lucide-react"
+import { ArrowLeft, Calendar, CheckCircle2, Clock, LogOut, Trash2, UserCog, Users } from "lucide-react"
 import { kuwaitNow, slotToMinutes } from "@/lib/clinic-time"
 
 interface Appointment {
@@ -24,6 +24,15 @@ export default function ReceptionDashboard() {
     const [selectedDate, setSelectedDate] = useState<string>("");
     const [isLoading, setIsLoading] = useState<boolean>(true);
     const [errorMsg, setErrorMsg] = useState<string>("");
+    const [me, setMe] = useState<{ name: string; role: string } | null>(null);
+
+    // Who is signed in? Used for the "Signed in as" line and the admin-only Staff button
+    useEffect(() => {
+        fetch("/api/auth/me", { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => setMe(d?.user ?? null))
+            .catch(() => setMe(null));
+    }, []);
 
     // Read today's date once in the browser (Kuwait time)
     useEffect(() => {
@@ -155,9 +164,23 @@ export default function ReceptionDashboard() {
                             <Calendar className="w-3.5 h-3.5 text-brand-primary" />
                             {prettyDate || "Loading date..."}
                         </p>
+                        {me && (
+                            <p className="text-xs text-slate-500 mt-1">
+                                Signed in as <strong className="text-slate-700">{me.name}</strong> ({me.role === "ADMIN" ? "Admin" : "Reception"})
+                            </p>
+                        )}
                     </div>
 
                     <div className="flex items-center gap-2">
+                        {me?.role === "ADMIN" && (
+                            <Link
+                                href="/dashboard/staff"
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-700 hover:bg-brand-tint hover:text-brand-primary"
+                            >
+                                <UserCog className="w-3.5 h-3.5" />
+                                Staff
+                            </Link>
+                        )}
                         <Link
                             href="/"
                             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-700 hover:bg-brand-tint hover:text-brand-primary"

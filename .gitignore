@@ -17,10 +17,15 @@
 /.next/
 /out/
 
-# production
-/build
+# prisma / database (contains patient data, never commit)
 /generated
 dev.db
+dev.db-journal
+*.db
+*.db-journal
+
+# production
+/build
 
 # misc
 .DS_Store

@@ -1,6 +1,8 @@
 export const SESSION_COOKIE = "reception_session";
 export const SESSION_MAX_AGE = 60 * 60 * 12; // 12 hours, in seconds
 
+export type SessionUser = { userId: number; role: string };
+
 const encoder = new TextEncoder();
 
 function getSecret(): string {
@@ -32,27 +34,36 @@ function safeEqual(a: string, b: string): boolean {
     return diff === 0;
 }
 
-export async function passwordMatches(input: string): Promise<boolean> {
-    const expected = process.env.RECEPTION_PASSWORD;
-    if (!expected) throw new Error("RECEPTION_PASSWORD is not set.");
-    const [a, b] = await Promise.all([hmacHex(`pw:${input}`), hmacHex(`pw:${expected}`)]);
-    return safeEqual(a, b);
+// Token format: userId.role.expires.signature
+export async function createSessionToken(user: { id: number; role: string }): Promise<string> {
+    const expires = Date.now() + SESSION_MAX_AGE * 1000;
+    const payload = `${user.id}.${user.role}.${expires}`;
+    const sig = await hmacHex(`session:${payload}`);
+    return `${payload}.${sig}`;
 }
 
-export async function createSessionToken(): Promise<string> {
-    const expires = Date.now() + SESSION_MAX_AGE * 1000;
-    const sig = await hmacHex(`session:${expires}`);
-    return `${expires}.${sig}`;
+// Returns who the token belongs to, or null if it is missing, expired or tampered with.
+export async function readSession(token: string | undefined): Promise<SessionUser | null> {
+    if (!token) return null;
+
+    const parts = token.split(".");
+    if (parts.length !== 4) return null;
+
+    const [idStr, role, expiresStr, sig] = parts;
+    const userId = Number(idStr);
+    const expires = Number(expiresStr);
+
+    if (!Number.isInteger(userId) || userId <= 0) return null;
+    if (!role || !expires || expires < Date.now()) return null;
+
+    try {
+        const expected = await hmacHex(`session:${idStr}.${role}.${expiresStr}`);
+        return safeEqual(sig, expected) ? { userId, role } : null;
+    } catch {
+        return null; // fail closed if the secret is missing
+    }
 }
 
 export async function verifySessionToken(token: string | undefined): Promise<boolean> {
-    if (!token) return false;
-    const [expiresStr, sig] = token.split(".");
-    const expires = Number(expiresStr);
-    if (!expires || !sig || expires < Date.now()) return false;
-    try {
-        return safeEqual(sig, await hmacHex(`session:${expires}`));
-    } catch {
-        return false; // fail closed if the secret is missing
-    }
+    return (await readSession(token)) !== null;
 }
