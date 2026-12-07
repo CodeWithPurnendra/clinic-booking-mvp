@@ -2,349 +2,413 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { ArrowLeft, Calendar, CheckCircle2, Clock, LogOut, Trash2, UserCog, Users } from "lucide-react"
-import { kuwaitNow, slotToMinutes } from "@/lib/clinic-time"
+import { ArrowLeft, KeyRound, RefreshCw, UserPlus } from "lucide-react"
 
-interface Appointment {
+interface Staff {
     id: number;
-    patient_name: string;
-    patient_phone: string;
-    doctor_name: string;
-    date?: string;
-    slot: string;
-    fee_kwd: number;
-    status: "Scheduled" | "Checked In" | "Completed";
+    name: string;
+    email: string;
+    role: "ADMIN" | "RECEPTION";
+    is_active: boolean;
+    createdAt: string;
 }
 
-export default function ReceptionDashboard() {
+// Random 12-character password without look-alike characters (0/O, 1/l/I)
+function generatePassword(): string {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+    const bytes = crypto.getRandomValues(new Uint8Array(12));
+    return Array.from(bytes, (b) => chars[b % chars.length]).join("");
+}
+
+const inputClass =
+    "w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20";
+
+export default function StaffPage() {
     const router = useRouter();
-    const [appointments, setAppointments] = useState<Appointment[]>([]);
-    const [selectDoctor, setSelectDoctor] = useState<string>("All");
-    const [today, setToday] = useState<string>("");
-    const [selectedDate, setSelectedDate] = useState<string>("");
+    const [staff, setStaff] = useState<Staff[]>([]);
+    const [meId, setMeId] = useState<number | null>(null);
     const [isLoading, setIsLoading] = useState<boolean>(true);
     const [errorMsg, setErrorMsg] = useState<string>("");
-    const [me, setMe] = useState<{ name: string; role: string } | null>(null);
+    const [successMsg, setSuccessMsg] = useState<string>("");
 
-    // Who is signed in? Used for the "Signed in as" line and the admin-only Staff button
-    useEffect(() => {
-        fetch("/api/auth/me", { cache: "no-store" })
-            .then((r) => (r.ok ? r.json() : null))
-            .then((d) => setMe(d?.user ?? null))
-            .catch(() => setMe(null));
-    }, []);
+    const [name, setName] = useState<string>("");
+    const [email, setEmail] = useState<string>("");
+    const [password, setPassword] = useState<string>("");
+    const [role, setRole] = useState<"RECEPTION" | "ADMIN">("RECEPTION");
+    const [isSaving, setIsSaving] = useState<boolean>(false);
 
-    // Read today's date once in the browser (Kuwait time)
-    useEffect(() => {
-        const t = kuwaitNow().date;
-        setToday(t);
-        setSelectedDate(t);
-    }, []);
+    const [resetId, setResetId] = useState<number | null>(null);
+    const [resetPassword, setResetPassword] = useState<string>("");
+    const [busyId, setBusyId] = useState<number | null>(null);
 
     useEffect(() => {
-        async function loadAppointments() {
+        async function load() {
             try {
-                const res = await fetch("/api/appointments", { cache: "no-store" });
-                if (res.status === 401) {
+                const [meRes, listRes] = await Promise.all([
+                    fetch("/api/auth/me", { cache: "no-store" }),
+                    fetch("/api/staff", { cache: "no-store" }),
+                ]);
+
+                if (meRes.status === 401 || listRes.status === 401) {
                     router.replace("/login");
                     return;
                 }
-                const data = await res.json();
-                if (!res.ok) {
-                    setErrorMsg(data.error || "Failed to load appointments.");
+                if (listRes.status === 403) {
+                    router.replace("/dashboard");
                     return;
                 }
-                setAppointments(data);
+
+                const me = await meRes.json();
+                const list = await listRes.json();
+                if (!listRes.ok) {
+                    setErrorMsg(list.error || "Could not load staff.");
+                    return;
+                }
+                setMeId(me.user?.id ?? null);
+                setStaff(list);
             } catch {
-                setErrorMsg("Network error while loading appointments.");
+                setErrorMsg("Network error while loading staff.");
             } finally {
                 setIsLoading(false);
             }
         }
 
-        loadAppointments();
+        load();
     }, [router]);
 
-    const isToday = selectedDate !== "" && selectedDate === today;
-
-    const dayAppointments = appointments
-        .filter((apt) => apt.date === selectedDate)
-        .sort((a, b) => slotToMinutes(a.slot) - slotToMinutes(b.slot));
-
-    const filteredAppointments =
-        selectDoctor === "All"
-            ? dayAppointments
-            : dayAppointments.filter((apt) => apt.doctor_name === selectDoctor);
-
-    const totalRevenue = dayAppointments.reduce((sum, apt) => sum + Number(apt.fee_kwd || 0), 0);
-    const checkedInCount = dayAppointments.filter((apt) => apt.status !== "Scheduled").length;
-
-    const prettyDate = selectedDate
-        ? new Date(`${selectedDate}T00:00:00`).toLocaleDateString("en-GB", {
-              weekday: "long",
-              day: "numeric",
-              month: "short",
-              year: "numeric",
-          })
-        : "";
-
-    const handleLogout = async () => {
-        try {
-            await fetch("/api/auth/logout", { method: "POST" });
-        } finally {
-            router.replace("/login");
-        }
-    };
-
-    const handleStatusChange = async (id: number, newStatus: Appointment["status"]) => {
+    async function handleCreate(e: React.SyntheticEvent) {
+        e.preventDefault();
         setErrorMsg("");
+        setSuccessMsg("");
 
-        // Optimistically update UI, then sync with backend
-        const previous = appointments;
-        setAppointments((prev) =>
-            prev.map((apt) => (apt.id === id ? { ...apt, status: newStatus } : apt))
-        );
+        if (!name.trim() || !email.trim() || !password) {
+            setErrorMsg("Please fill in the name, email and password.");
+            return;
+        }
 
+        setIsSaving(true);
         try {
-            const res = await fetch(`/api/appointments/${id}`, {
+            const res = await fetch("/api/staff", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name, email, password, role }),
+            });
+            const data = await res.json();
+
+            if (res.status === 401) {
+                router.replace("/login");
+                return;
+            }
+            if (!res.ok) {
+                setErrorMsg(data.error || "Could not create the account.");
+                return;
+            }
+
+            setStaff((prev) => [...prev, data]);
+            setSuccessMsg(
+                `Account created for ${data.name}. Give them the temporary password in person.`
+            );
+            setName("");
+            setEmail("");
+            setPassword("");
+            setRole("RECEPTION");
+        } catch {
+            setErrorMsg("Network error. Please try again.");
+        } finally {
+            setIsSaving(false);
+        }
+    }
+
+    async function updateStaff(
+        id: number,
+        patch: { is_active?: boolean; role?: string; password?: string },
+        doneMessage: string
+    ) {
+        setErrorMsg("");
+        setSuccessMsg("");
+        setBusyId(id);
+        try {
+            const res = await fetch(`/api/staff/${id}`, {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ status: newStatus }),
+                body: JSON.stringify(patch),
             });
+            const data = await res.json();
 
             if (res.status === 401) {
                 router.replace("/login");
                 return;
             }
-
             if (!res.ok) {
-                const data = await res.json();
-                setAppointments(previous);
-                setErrorMsg(data.error || "Failed to update status.");
-            }
-        } catch {
-            setAppointments(previous);
-            setErrorMsg("Network error while updating status.");
-        }
-    };
-
-    const handleDelete = async (id: number) => {
-        if (!window.confirm("Delete this appointment? This cannot be undone.")) return;
-        setErrorMsg("");
-
-        const previous = appointments;
-        setAppointments((prev) => prev.filter((apt) => apt.id !== id));
-
-        try {
-            const res = await fetch(`/api/appointments/${id}`, { method: "DELETE" });
-
-            if (res.status === 401) {
-                router.replace("/login");
+                setErrorMsg(data.error || "Could not update the account.");
                 return;
             }
 
-            if (!res.ok) {
-                const data = await res.json();
-                setAppointments(previous);
-                setErrorMsg(data.error || "Failed to delete appointment.");
-            }
+            setStaff((prev) => prev.map((s) => (s.id === id ? data : s)));
+            setSuccessMsg(doneMessage);
+            return true;
         } catch {
-            setAppointments(previous);
-            setErrorMsg("Network error while deleting appointment.");
+            setErrorMsg("Network error. Please try again.");
+        } finally {
+            setBusyId(null);
         }
-    };
+    }
+
+    async function handleResetPassword(user: Staff) {
+        if (resetPassword.length < 8) {
+            setErrorMsg("The new password must be at least 8 characters.");
+            return;
+        }
+        const ok = await updateStaff(
+            user.id,
+            { password: resetPassword },
+            `Password reset for ${user.name}. Give them the new password in person.`
+        );
+        if (ok) {
+            setResetId(null);
+            setResetPassword("");
+        }
+    }
 
     return (
         <main className="min-h-screen bg-surface-bg py-8 px-4">
             <div className="max-w-5xl mx-auto space-y-6">
                 <div className="flex flex-wrap items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200">
                     <div>
-                        <h1 className="text-xl font-bold text-slate-900">Al-Noor Clinic, Reception</h1>
-                        <p className="text-xs text-slate-500 flex items-center gap-1.5 mt-1">
-                            <Calendar className="w-3.5 h-3.5 text-brand-primary" />
-                            {prettyDate || "Loading date..."}
+                        <h1 className="text-xl font-bold text-slate-900">Staff accounts</h1>
+                        <p className="text-xs text-slate-500 mt-1">
+                            Create logins for reception staff and switch them off when they leave.
                         </p>
-                        {me && (
-                            <p className="text-xs text-slate-500 mt-1">
-                                Signed in as <strong className="text-slate-700">{me.name}</strong> ({me.role === "ADMIN" ? "Admin" : "Reception"})
-                            </p>
-                        )}
                     </div>
-
-                    <div className="flex items-center gap-2">
-                        {me?.role === "ADMIN" && (
-                            <Link
-                                href="/dashboard/staff"
-                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-700 hover:bg-brand-tint hover:text-brand-primary"
-                            >
-                                <UserCog className="w-3.5 h-3.5" />
-                                Staff
-                            </Link>
-                        )}
-                        <Link
-                            href="/"
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-700 hover:bg-brand-tint hover:text-brand-primary"
-                        >
-                            <ArrowLeft className="w-3.5 h-3.5" />
-                            Patient Booking
-                        </Link>
-                        <button
-                            type="button"
-                            onClick={handleLogout}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-700 hover:text-red-600 hover:border-red-200"
-                        >
-                            <LogOut className="w-3.5 h-3.5" />
-                            Logout
-                        </button>
-                    </div>
+                    <Link
+                        href="/dashboard"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-700 hover:bg-brand-tint hover:text-brand-primary"
+                    >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        Back to dashboard
+                    </Link>
                 </div>
 
-                {/* KPI Summary Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="bg-white p-5 rounded-2xl border border-slate-200">
-                        <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-                            <span>Total Bookings</span>
-                            <Users className="w-4 h-4 text-brand-primary" />
-                        </div>
-                        <p className="text-2xl font-bold text-slate-900 mt-2">{dayAppointments.length}</p>
-                    </div>
+                {/* Add staff */}
+                <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+                    <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                        <UserPlus className="w-4 h-4 text-brand-primary" />
+                        Add a staff member
+                    </h2>
 
-                    <div className="bg-white p-5 rounded-2xl border border-slate-200">
-                        <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-                            <span>Checked In / Seen</span>
-                            <CheckCircle2 className="w-4 h-4 text-brand-primary" />
-                        </div>
-                        <p className="text-2xl font-bold text-slate-900 mt-2">
-                            {checkedInCount} / {dayAppointments.length}
-                        </p>
-                    </div>
+                    <form onSubmit={handleCreate} className="space-y-4" noValidate>
+                        <div className="grid gap-4 md:grid-cols-2">
+                            <div className="space-y-1.5">
+                                <label htmlFor="staff-name" className="block text-xs font-semibold text-slate-700">
+                                    Full name
+                                </label>
+                                <input
+                                    id="staff-name"
+                                    type="text"
+                                    value={name}
+                                    onChange={(e) => setName(e.target.value)}
+                                    placeholder="Sara Al-Rashed"
+                                    autoComplete="off"
+                                    className={inputClass}
+                                />
+                            </div>
 
-                    <div className="bg-white p-5 rounded-2xl border border-slate-200">
-                        <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-                            <span>{isToday ? "Daily Revenue" : "Revenue for this day"}</span>
-                            <Clock className="w-4 h-4 text-brand-primary" />
-                        </div>
-                        <p className="text-2xl font-bold text-brand-primary mt-2">
-                            {totalRevenue.toFixed(3)} KWD
-                        </p>
-                    </div>
-                </div>
+                            <div className="space-y-1.5">
+                                <label htmlFor="staff-email" className="block text-xs font-semibold text-slate-700">
+                                    Email
+                                </label>
+                                <input
+                                    id="staff-email"
+                                    type="email"
+                                    value={email}
+                                    onChange={(e) => setEmail(e.target.value)}
+                                    placeholder="sara@alnoor.clinic"
+                                    autoComplete="off"
+                                    className={inputClass}
+                                />
+                            </div>
 
-                {/* Appointment Queue */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                        <h2 className="text-sm font-bold text-slate-900">
-                            {isToday ? "Today's Appointment Queue" : "Appointment Queue"}
-                        </h2>
+                            <div className="space-y-1.5">
+                                <label htmlFor="staff-password" className="block text-xs font-semibold text-slate-700">
+                                    Temporary password
+                                </label>
+                                <div className="flex gap-2">
+                                    <input
+                                        id="staff-password"
+                                        type="text"
+                                        value={password}
+                                        onChange={(e) => setPassword(e.target.value)}
+                                        placeholder="At least 8 characters"
+                                        autoComplete="new-password"
+                                        className={inputClass}
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setPassword(generatePassword())}
+                                        className="shrink-0 inline-flex items-center gap-1.5 px-3 rounded-xl border border-slate-200 text-xs font-medium text-slate-700 hover:bg-brand-tint hover:text-brand-primary"
+                                    >
+                                        <RefreshCw className="w-3.5 h-3.5" />
+                                        Generate
+                                    </button>
+                                </div>
+                            </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
-                            <input
-                                type="date"
-                                value={selectedDate}
-                                onChange={(e) => setSelectedDate(e.target.value)}
-                                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-700"
-                            />
-                            {!isToday && today !== "" && (
-                                <button
-                                    type="button"
-                                    onClick={() => setSelectedDate(today)}
-                                    className="px-3 py-1.5 rounded-lg text-xs font-medium border border-brand-primary text-brand-primary hover:bg-brand-tint"
+                            <div className="space-y-1.5">
+                                <label htmlFor="staff-role" className="block text-xs font-semibold text-slate-700">
+                                    Role
+                                </label>
+                                <select
+                                    id="staff-role"
+                                    value={role}
+                                    onChange={(e) => setRole(e.target.value as "RECEPTION" | "ADMIN")}
+                                    className={inputClass}
                                 >
-                                    Today
-                                </button>
-                            )}
+                                    <option value="RECEPTION">Reception: manages appointments</option>
+                                    <option value="ADMIN">Admin: also manages staff accounts</option>
+                                </select>
+                            </div>
                         </div>
-                    </div>
 
-                    <div className="flex flex-wrap gap-2">
-                        {["All", "Dr. Layla Al-Sabah", "Dr. Tariq Al-Mutairi", "Dr. Fatima Al-Kandari"].map((doc) => (
-                            <button
-                                key={doc}
-                                type="button"
-                                onClick={() => setSelectDoctor(doc)}
-                                className={`px-3 py-1.5 rounded-lg text-xs font-medium border ${selectDoctor === doc
-                                        ? "bg-brand-primary text-white border-brand-primary"
-                                        : "bg-white text-slate-600 border-slate-200"
-                                    }`}
-                            >
-                                {doc}
-                            </button>
-                        ))}
-                    </div>
+                        <button
+                            type="submit"
+                            disabled={isSaving}
+                            className="px-5 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-dark disabled:opacity-60 text-white font-semibold text-sm"
+                        >
+                            {isSaving ? "Creating..." : "Create account"}
+                        </button>
+                    </form>
 
                     {errorMsg && (
-                        <p className="text-xs font-medium text-red-600">{errorMsg}</p>
+                        <p role="alert" className="text-xs font-medium text-red-600">
+                            {errorMsg}
+                        </p>
                     )}
+                    {successMsg && (
+                        <p role="status" className="text-xs font-medium text-emerald-700">
+                            {successMsg}
+                        </p>
+                    )}
+                </section>
 
-                    {isLoading || !selectedDate ? (
-                        <p className="text-xs text-slate-500 py-6 text-center">Loading appointments...</p>
-                    ) : filteredAppointments.length === 0 ? (
-                        <p className="text-xs text-slate-500 py-6 text-center">No appointments for this date.</p>
+                {/* Staff list */}
+                <section className="bg-white rounded-2xl border border-slate-200 p-5">
+                    <h2 className="text-sm font-bold text-slate-900 mb-2">All staff</h2>
+
+                    {isLoading ? (
+                        <p className="text-xs text-slate-500 py-6 text-center">Loading staff...</p>
+                    ) : staff.length === 0 ? (
+                        <p className="text-xs text-slate-500 py-6 text-center">No staff accounts yet.</p>
                     ) : (
                         <div className="divide-y divide-slate-100">
-                            {filteredAppointments.map((apt) => (
-                                <div
-                                    key={apt.id}
-                                    className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
-                                >
-                                    <div className="space-y-1">
-                                        <div className="flex items-center gap-2.5">
-                                            <span className="px-2.5 py-0.5 rounded-md bg-brand-tint text-brand-primary font-semibold text-xs">
-                                                {apt.slot}
-                                            </span>
-                                            <p className="font-semibold text-slate-900 text-sm">{apt.patient_name}</p>
-                                            <span className="text-xs text-slate-500">{apt.patient_phone}</span>
+                            {staff.map((user) => {
+                                const isMe = user.id === meId;
+                                const busy = busyId === user.id;
+
+                                return (
+                                    <div key={user.id} className="py-4 space-y-3">
+                                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                                            <div className="space-y-0.5">
+                                                <p className="text-sm font-semibold text-slate-900">
+                                                    {user.name}
+                                                    {isMe && (
+                                                        <span className="ml-2 text-xs font-medium text-slate-500">(you)</span>
+                                                    )}
+                                                </p>
+                                                <p className="text-xs text-slate-500">{user.email}</p>
+                                            </div>
+
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <span
+                                                    className={`px-2.5 py-1 rounded-full text-xs font-medium ${
+                                                        user.role === "ADMIN"
+                                                            ? "bg-brand-tint text-brand-primary"
+                                                            : "bg-slate-100 text-slate-600"
+                                                    }`}
+                                                >
+                                                    {user.role === "ADMIN" ? "Admin" : "Reception"}
+                                                </span>
+                                                <span
+                                                    className={`px-2.5 py-1 rounded-full text-xs font-medium ${
+                                                        user.is_active
+                                                            ? "bg-emerald-50 text-emerald-700"
+                                                            : "bg-red-50 text-red-700"
+                                                    }`}
+                                                >
+                                                    {user.is_active ? "Active" : "Deactivated"}
+                                                </span>
+
+                                                <button
+                                                    type="button"
+                                                    disabled={busy}
+                                                    onClick={() => {
+                                                        setResetId(resetId === user.id ? null : user.id);
+                                                        setResetPassword("");
+                                                    }}
+                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-brand-tint hover:text-brand-primary disabled:opacity-60"
+                                                >
+                                                    <KeyRound className="w-3.5 h-3.5" />
+                                                    Reset password
+                                                </button>
+
+                                                {!isMe && (
+                                                    <button
+                                                        type="button"
+                                                        disabled={busy}
+                                                        onClick={() =>
+                                                            updateStaff(
+                                                                user.id,
+                                                                { is_active: !user.is_active },
+                                                                user.is_active
+                                                                    ? `${user.name} can no longer log in.`
+                                                                    : `${user.name} can log in again.`
+                                                            )
+                                                        }
+                                                        className={`px-3 py-1.5 rounded-lg border text-xs font-medium disabled:opacity-60 ${
+                                                            user.is_active
+                                                                ? "border-slate-200 text-slate-700 hover:text-red-600 hover:border-red-200"
+                                                                : "border-brand-primary text-brand-primary hover:bg-brand-tint"
+                                                        }`}
+                                                    >
+                                                        {user.is_active ? "Deactivate" : "Activate"}
+                                                    </button>
+                                                )}
+                                            </div>
                                         </div>
-                                        <p className="text-xs text-slate-500">
-                                            {apt.doctor_name} · <strong className="text-slate-700">{Number(apt.fee_kwd).toFixed(3)} KWD</strong>
-                                        </p>
-                                    </div>
 
-                                    <div className="flex items-center gap-2.5">
-                                        <span
-                                            className={`px-2.5 py-1 rounded-full text-xs font-medium ${apt.status === "Completed"
-                                                    ? "bg-emerald-50 text-emerald-700"
-                                                    : apt.status === "Checked In"
-                                                        ? "bg-amber-50 text-amber-700"
-                                                        : "bg-slate-100 text-slate-600"
-                                                }`}
-                                        >
-                                            {apt.status}
-                                        </span>
-
-                                        {apt.status === "Scheduled" && (
-                                            <button
-                                                type="button"
-                                                onClick={() => handleStatusChange(apt.id, "Checked In")}
-                                                className="px-3 py-1.5 rounded-lg bg-brand-primary text-white text-xs font-medium hover:bg-brand-dark"
-                                            >
-                                                Check In
-                                            </button>
+                                        {resetId === user.id && (
+                                            <div className="flex flex-wrap gap-2 rounded-xl bg-slate-50 p-3">
+                                                <input
+                                                    type="text"
+                                                    value={resetPassword}
+                                                    onChange={(e) => setResetPassword(e.target.value)}
+                                                    placeholder="New password (8+ characters)"
+                                                    autoComplete="new-password"
+                                                    aria-label={`New password for ${user.name}`}
+                                                    className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-brand-primary"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setResetPassword(generatePassword())}
+                                                    className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:text-brand-primary"
+                                                >
+                                                    Generate
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    disabled={busy}
+                                                    onClick={() => handleResetPassword(user)}
+                                                    className="px-3 py-2 rounded-lg bg-brand-primary hover:bg-brand-dark disabled:opacity-60 text-white text-xs font-semibold"
+                                                >
+                                                    Save password
+                                                </button>
+                                            </div>
                                         )}
-                                        {apt.status === "Checked In" && (
-                                            <button
-                                                type="button"
-                                                onClick={() => handleStatusChange(apt.id, "Completed")}
-                                                className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700"
-                                            >
-                                                Complete
-                                            </button>
-                                        )}
-
-                                        <button
-                                            type="button"
-                                            onClick={() => handleDelete(apt.id)}
-                                            aria-label="Delete appointment"
-                                            className="p-1.5 rounded-lg border border-slate-200 text-slate-400 hover:text-red-600 hover:border-red-200"
-                                        >
-                                            <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
                                     </div>
-                                </div>
-                            ))}
+                                );
+                            })}
                         </div>
                     )}
-                </div>
+                </section>
             </div>
         </main>
     )
