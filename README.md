@@ -1,66 +1,121 @@
+<div align="center">
+
 # 🏥 Clinic Booking MVP
 
-A responsive clinic appointment booking platform for private clinics in Kuwait. Patients book a specialist online in a few taps, and front-desk staff manage the day's queue from a protected dashboard with individual staff accounts.
+**Online appointment booking for private clinics in Kuwait, with a protected reception dashboard and individual staff accounts.**
 
-![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=nextdotjs)
-![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
-![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
-![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&logoColor=white)
-![Prisma](https://img.shields.io/badge/Prisma-7-2D3748?logo=prisma)
-![SQLite](https://img.shields.io/badge/SQLite-local-003B57?logo=sqlite&logoColor=white)
+[![Next.js](https://img.shields.io/badge/Next.js-16-black?style=flat-square&logo=nextdotjs)](https://nextjs.org/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+[![Prisma](https://img.shields.io/badge/Prisma-7-2D3748?style=flat-square&logo=prisma)](https://www.prisma.io/)
+[![SQLite](https://img.shields.io/badge/SQLite-local-003B57?style=flat-square&logo=sqlite&logoColor=white)](https://www.sqlite.org/)
+![Status](https://img.shields.io/badge/status-in%20development-0F766E?style=flat-square)
+
+[Overview](#-overview) · [Features](#-features) · [Quick start](#-quick-start) · [Roles](#-roles-and-permissions) · [API](#-api-reference) · [Roadmap](#-roadmap)
+
+</div>
 
 ---
 
 ## ✨ Overview
 
-Clinic appointments are often arranged through phone calls and WhatsApp messages, which leads to double bookings, missed details, and extra work for reception staff.
+Clinic appointments are often arranged through phone calls and WhatsApp messages. That leads to double bookings, missed details, and extra work for the front desk.
 
-This project replaces that with one booking flow:
+| 😩 The problem | ✅ This project |
+|---|---|
+| Double bookings from phone and chat requests | A database rule makes the same doctor, date and slot impossible to book twice |
+| Patients waiting for a reply to find a free time | Patients see live free slots and book in a few taps |
+| Reception juggling notes and messages | One dashboard with the day's queue, status and revenue |
+| Shared passwords nobody can trace | Individual staff accounts with roles, and instant deactivation |
 
-- **Patients** pick a doctor, a date, and an available time slot, then confirm.
-- **Reception staff** sign in with their own account, see the day's appointments, check patients in, mark visits complete, and cancel bookings.
-- **Admins** also create and manage the staff accounts.
+**Patients** pick a doctor, a date and a free time slot, then confirm.
+**Reception staff** sign in, check patients in, mark visits complete, and cancel bookings.
+**Admins** do all of that and also manage the staff accounts.
 
 ---
 
 ## 🚀 Features
 
-### Patient booking
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 🧑‍⚕️ Patient booking
 - Doctors and fees loaded live from the database
 - Date picker that blocks past dates
-- Time slots that are greyed out when already booked, or already past for today
+- Slots greyed out when booked, or already past today
 - Booking confirmation summary
-- Fee set on the server from the doctor's record, never trusted from the browser
+- Fee set on the server, never trusted from the browser
 
-### Reception dashboard
-- Staff sign in with their own **email and password**
-- Shows who is signed in, with a logout button
-- Date picker that defaults to today (Kuwait time) and a one-click return to today
-- Per-day summary cards: total bookings, checked in / seen, and revenue
+</td>
+<td width="50%" valign="top">
+
+### 🗂️ Reception dashboard
+- Shows who is signed in
+- Date picker that defaults to today (Kuwait time)
+- Summary cards: bookings, checked in / seen, revenue
 - Filter by doctor
-- Appointment status flow: **Scheduled → Checked In → Completed**
-- Delete an appointment, with confirmation
+- Status flow with one-click actions
+- Delete with confirmation
 
-### Staff accounts and roles
-- Two roles: **Reception** (manages appointments) and **Admin** (also manages staff)
-- Admin-only staff page: create accounts, generate a temporary password, reset passwords, and deactivate or reactivate staff
-- Deactivating a user takes effect immediately, including for sessions that are already open
-- An admin can't deactivate or demote their own account
-- No public sign-up: accounts are created by an admin
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
 
-### Reliability and security
+### 🔐 Staff login
+- Email and password sign-in
+- Show / hide password and a Caps Lock warning
+- Clear errors, a loading state, accessible labels
+- Doctor photo panel on desktop, a simple form on phones
+
+</td>
+<td width="50%" valign="top">
+
+### 👥 Staff accounts
+- Two roles: **Reception** and **Admin**
+- Admin page to create accounts, generate a temporary password, reset passwords, and deactivate or reactivate staff
+- Deactivation applies at once, even to open sessions
+- No public sign-up
+
+</td>
+</tr>
+</table>
+
+### Appointment status flow
+
+```mermaid
+flowchart LR
+    S([Scheduled]) -->|Check In| C([Checked In]) -->|Complete| D([Completed])
+```
+
+### 🛡️ Reliability and security
+
 - Double-booking prevented by a database unique constraint (doctor + date + slot)
-- Booking rules validated on the server too: date format, valid slots, past dates, past times
-- Passwords stored as bcrypt hashes, never in plain text
-- Sessions are signed, `httpOnly` cookies that carry the user id and role
-- The user's role and active status are re-checked against the database on every protected request
-- Reception API routes return `401` without a valid session, and admin routes return `403` for non-admins
-- Login attempts are limited per IP and email, and failures never reveal whether an email exists
+- Booking rules validated on the server: date format, valid slots, past dates, past times
+- Passwords stored as **bcrypt** hashes, never in plain text
+- Sessions are signed `httpOnly` cookies that carry the user id and role
+- Role and active status are **re-checked in the database on every protected request**
+- `401` without a valid session, `403` for non-admins on admin routes
+- Login attempts limited per IP and email, and failures never reveal whether an email exists
+- An admin can't deactivate or demote their own account
 - All "today" and "now" logic uses the Asia/Kuwait time zone
 
 ---
 
-## 🛠️ Tech Stack
+## 👤 Roles and permissions
+
+| Action | Patient (public) | Reception | Admin |
+|---|:---:|:---:|:---:|
+| Book an appointment | ✅ | ✅ | ✅ |
+| View the appointment list | ❌ | ✅ | ✅ |
+| Check in, complete or delete appointments | ❌ | ✅ | ✅ |
+| Create staff, reset passwords, deactivate staff | ❌ | ❌ | ✅ |
+
+---
+
+## 🛠️ Tech stack
 
 | Technology | Purpose |
 |---|---|
@@ -73,11 +128,103 @@ This project replaces that with one booking flow:
 | [bcryptjs](https://github.com/dcodeIO/bcrypt.js) | Password hashing |
 | [lucide-react](https://lucide.dev/) | Icons |
 | [tsx](https://tsx.is/) | Running the TypeScript seed scripts |
-| Git & GitHub | Version control |
 
 ---
 
-## 📁 Project Structure
+## ⚡ Quick start
+
+**Requirements:** Node.js 22 or later, and npm.
+
+### 1. Clone and install
+
+```bash
+git clone https://github.com/CodeWithPurnendra/clinic-booking-mvp.git
+cd clinic-booking-mvp
+npm install
+```
+
+### 2. Configure environment variables
+
+Copy the template to a new `.env` file in the project root:
+
+```bash
+# macOS / Linux
+cp .env.example .env
+
+# Windows (Command Prompt)
+copy .env.example .env
+```
+
+Then fill in the values:
+
+```env
+DATABASE_URL="file:./dev.db"
+AUTH_SECRET="a-long-random-string"
+
+# Only used to create the first admin. Delete these two lines after step 3.
+ADMIN_EMAIL="admin@your-clinic.com"
+ADMIN_PASSWORD="a-long-unique-password"
+```
+
+Generate a secure `AUTH_SECRET`:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+### 3. Set up the database
+
+```bash
+npx prisma migrate dev
+npx prisma generate
+npx tsx prisma/seed.ts          # doctors
+npx tsx prisma/seed-admin.ts    # first admin, from ADMIN_EMAIL / ADMIN_PASSWORD
+```
+
+> 🔑 After the admin is created, **remove `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `.env`**. The password is stored only as a hash in the database.
+
+Optional check that the doctors were seeded: `npx tsx prisma/check.ts`
+
+### 4. Run it
+
+```bash
+npm run dev
+```
+
+| Page | URL |
+|---|---|
+| Patient booking | http://localhost:3000 |
+| Staff login | http://localhost:3000/login |
+| Reception dashboard | http://localhost:3000/dashboard |
+| Staff accounts (admin only) | http://localhost:3000/dashboard/staff |
+
+Sign in with the admin account, open **Staff**, and create logins for your receptionists.
+
+<details>
+<summary><b>Forgot the admin password?</b></summary>
+
+<br>
+
+Add `ADMIN_EMAIL` and a new `ADMIN_PASSWORD` (12+ characters) to `.env`, run:
+
+```bash
+npx tsx prisma/reset-admin-password.ts
+```
+
+then remove those two lines again.
+
+</details>
+
+> **Note:** This project uses **Prisma 7**. Prisma 8 removed `prisma generate`, so keep `prisma` and `@prisma/client` on the 7.x line.
+
+---
+
+## 📁 Project structure
+
+<details>
+<summary><b>Show the folder layout</b></summary>
+
+<br>
 
 ```text
 clinic-booking-mvp/
@@ -116,7 +263,9 @@ clinic-booking-mvp/
 │   ├── reset-admin-password.ts    # Resets a forgotten admin password
 │   └── check.ts                   # Prints doctors to verify the database
 ├── public/
+│   └── doctor.jpg                 # Photo on the login page
 ├── types/
+├── .env.example                   # Template for your local .env
 ├── proxy.ts                       # Redirects /dashboard to /login when logged out
 ├── prisma.config.ts
 ├── next.config.ts
@@ -124,90 +273,16 @@ clinic-booking-mvp/
 └── tsconfig.json
 ```
 
----
-
-## ⚙️ Getting Started
-
-### Prerequisites
-
-- Node.js 22 or later
-- npm
-
-### 1. Clone the repository
-
-```bash
-git clone https://github.com/CodeWithPurnendra/clinic-booking-mvp.git
-cd clinic-booking-mvp
-```
-
-### 2. Install dependencies
-
-```bash
-npm install
-```
-
-### 3. Configure environment variables
-
-Create a `.env` file in the project root:
-
-```env
-DATABASE_URL="file:./dev.db"
-AUTH_SECRET="a-long-random-string"
-
-# Only used to create the first admin. Delete these two lines after step 4.
-ADMIN_EMAIL="admin@your-clinic.com"
-ADMIN_PASSWORD="a-long-unique-password"
-```
-
-Generate a secure `AUTH_SECRET` with:
-
-```bash
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-```
-
-### 4. Set up the database
-
-```bash
-npx prisma migrate dev
-npx prisma generate
-npx tsx prisma/seed.ts          # doctors
-npx tsx prisma/seed-admin.ts    # first admin account, from ADMIN_EMAIL / ADMIN_PASSWORD
-```
-
-After the admin is created, **remove `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `.env`**. The password is stored only as a hash in the database.
-
-To confirm the doctors were seeded:
-
-```bash
-npx tsx prisma/check.ts
-```
-
-### 5. Start the development server
-
-```bash
-npm run dev
-```
-
-### 6. Open the app
-
-| Page | URL |
-|---|---|
-| Patient booking | http://localhost:3000 |
-| Staff login | http://localhost:3000/login |
-| Reception dashboard | http://localhost:3000/dashboard |
-| Staff accounts (admin only) | http://localhost:3000/dashboard/staff |
-
-Sign in with the admin account, open **Staff**, and create logins for your receptionists.
-
-### Forgot the admin password?
-
-Add `ADMIN_EMAIL` and a new `ADMIN_PASSWORD` (12+ characters) to `.env`, run `npx tsx prisma/reset-admin-password.ts`, then remove those two lines again.
-
-> **Note:** This project uses **Prisma 7**. Prisma 8 removed `prisma generate`, so keep `prisma` and `@prisma/client` on the 7.x line.
+</details>
 
 ---
 
-## 🔌 API Reference
+## 🔌 API reference
+
+<details>
+<summary><b>Show all endpoints</b></summary>
+
+<br>
 
 "Staff" means a signed-in Reception or Admin user.
 
@@ -226,20 +301,24 @@ Add `ADMIN_EMAIL` and a new `ADMIN_PASSWORD` (12+ characters) to `.env`, run `np
 | `POST` | `/api/staff` | Admin | Create a staff account |
 | `PATCH` | `/api/staff/:id` | Admin | Activate or deactivate, change role, reset password |
 
+</details>
+
 ---
 
 ## 🗺️ Roadmap
 
+**Done**
+
 - [x] Next.js project with TypeScript and Tailwind CSS
-- [x] Patient booking interface
-- [x] Doctor selection with live data
-- [x] Date and time slot scheduling
-- [x] Double-booking prevention
-- [x] Past date and past time blocking
+- [x] Patient booking with live doctors, dates and time slots
+- [x] Double-booking prevention, and past date and time blocking
 - [x] Database integration (Prisma + SQLite)
 - [x] Reception dashboard with status management
 - [x] Staff login and protected API routes
 - [x] Staff accounts with Admin and Reception roles
+
+**Next**
+
 - [ ] Hosted database (PostgreSQL) for production
 - [ ] Production deployment
 - [ ] Activity log: who checked in, completed or deleted an appointment
@@ -250,7 +329,7 @@ Add `ADMIN_EMAIL` and a new `ADMIN_PASSWORD` (12+ characters) to `.env`, run `np
 
 ---
 
-## 🔒 Security Notes
+## 🔒 Security notes
 
 - Keep `.env` out of version control. It holds the session secret, and while seeding it also holds the first admin's password.
 - Never commit `dev.db`. It contains patient names and phone numbers, and staff password hashes.
@@ -264,17 +343,32 @@ Add `ADMIN_EMAIL` and a new `ADMIN_PASSWORD` (12+ characters) to `.env`, run `np
 
 **Purnendra Kumar**, Freelance Full-Stack Developer & Designer
 
-- GitHub: [@CodeWithPurnendra](https://github.com/CodeWithPurnendra)
-- LinkedIn: [Purnendra Kumar](https://www.linkedin.com/in/purnendra-kumar-nishad-b4b8743a6/)
+[![GitHub](https://img.shields.io/badge/GitHub-CodeWithPurnendra-181717?style=flat-square&logo=github)](https://github.com/CodeWithPurnendra)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-Purnendra_Kumar-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/purnendra-kumar-nishad-b4b8743a6/)
 
 ---
 
-## 📌 Project Status
+## 📌 Project status
 
 **In active development.** The core booking flow, staff accounts and reception dashboard work end to end. Production hosting and notifications are next.
-
----
 
 ## 📄 License
 
 This project is currently developed as a portfolio and product MVP. A formal open-source license has not yet been specified.
+
+<!--
+SCREENSHOTS (add after you take them):
+1. Create a folder docs/screenshots and save the images there.
+2. Paste this block just below the Overview section, before "Features":
+
+## 📸 Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/booking.png" width="49%" alt="Patient booking page" />
+  <img src="docs/screenshots/dashboard.png" width="49%" alt="Reception dashboard" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/login.png" width="49%" alt="Staff login" />
+  <img src="docs/screenshots/staff.png" width="49%" alt="Staff accounts" />
+</p>
+-->
